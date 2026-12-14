@@ -364,9 +364,19 @@ function render(){
 }
 
 /* ---------- realms, chronicle, sigils ---------- */
-var ART={};
+var ART={},HAS={};
 function art(k,cls){ return ART[k]?el("img",{class:cls,src:"art-"+k+".jpg",alt:""}):null }
-function emblem(k){var d=el("span",{class:"emb","aria-hidden":"true"}); d.innerHTML='<svg viewBox="0 0 48 48">'+EMB[k]+'</svg>'; return d}
+function emblem(k){
+  if(HAS["emb-"+k]) return el("span",{class:"emb pic","aria-hidden":"true"},el("img",{src:"emb-"+k+".jpg",alt:""}));
+  var d=el("span",{class:"emb","aria-hidden":"true"}); d.innerHTML='<svg viewBox="0 0 48 48">'+EMB[k]+'</svg>'; return d}
+function loadAssets(){
+  function get(name,done){ var im=new Image(); im.onload=function(){HAS[name]=true; done()}; im.src=name+".jpg" }
+  AREA_KEYS.forEach(function(k){ get("art-"+k,function(){ART[k]=true; render()}); get("emb-"+k,render) });
+  get("sigil-on",render); get("sigil-off",render);
+  get("bg-sky",function(){ var n=$("bgsky"); n.style.backgroundImage="url(bg-sky.jpg)"; n.classList.add("on") });
+  get("bg-coast",function(){ var n=$("bgcoast"), l=$("land"); n.style.backgroundImage="url(bg-coast.jpg)"; n.classList.add("on"); if(l) l.style.display="none" });
+  get("header",function(){ var b=$("scene"); if(b){ b.textContent=""; b.appendChild(el("img",{id:"sceneimg",src:"header.jpg",alt:""})) } });
+}
 function realmTitle(k,l){var t=AREAS[k].titles[0],i; for(i=0;i<TITLE_AT.length;i++) if(l>=TITLE_AT[i]) t=AREAS[k].titles[i]; return t}
 function openRealm(k){S.tab="tree"; S.realm=k; S.sel=null; S.sure=null; try{localStorage.setItem("sheet-tab","tree")}catch(e){} render(); var p=$("panel"); if(p&&p.scrollIntoView) p.scrollIntoView({behavior:REDUCED?"auto":"smooth",block:"nearest"})}
 function renderRealm(P,c,k){
@@ -408,7 +418,7 @@ function renderChronicle(c){
   var P=$("panel"); P.appendChild(panelHead("Chronicle","Sigils earned and the record of what has been done."));
   if(!allReady()){ P.appendChild(el("div",{class:"empty",text:S.offline?"Nothing to show here yet.":"Loading your sheet."})); return }
   var grid=el("div",{class:"sigils"});
-  sigils(c).forEach(function(x){ grid.appendChild(el("div",{class:"sigil"+(x[2]?" on":"")},el("b",{text:x[0]}),el("small",{text:x[1]}),el("small",{text:x[2]?"Earned":"Locked"}))) });
+  sigils(c).forEach(function(x){ var pic=x[2]?"sigil-on":"sigil-off"; grid.appendChild(el("div",{class:"sigil"+(x[2]?" on":"")},HAS[pic]?el("img",{src:pic+".jpg",alt:""}):null,el("span",null,el("b",{text:x[0]}),el("small",{text:x[1]}),el("small",{text:x[2]?"Earned":"Locked"})))) });
   P.appendChild(grid);
   var ev=[], kinds={quest:"Quest",book:"Tome",milestone:"Great deed"};
   S.quests.forEach(function(q){ if(q.done===true) ev.push({d:String(q.doneAt||"").slice(0,10),t:String(q.title||"Untitled"),s:(kinds[q.kind]||"Quest")+" · "+AREAS[areaOf(q.area)].label,v:"+"+num(q.xp)+" XP"}) });
@@ -427,7 +437,7 @@ function prng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.
 function ridge(rnd,W,H,base,amp,step){var d="M0 "+H+" L0 "+base,i=0,x; for(x=0;x<=W+step;x+=step,i++) d+=" L"+x+" "+(base-amp*(i%2?(0.45+0.55*rnd()):(0.08+0.25*rnd()))).toFixed(1); return d+" L"+(W+step)+" "+H+" Z"}
 var sceneKey="";
 function drawScene(level,deeds){
-  var box=$("scene"); if(!box) return; var key=level+":"+deeds; if(key===sceneKey) return; sceneKey=key;
+  var box=$("scene"); if(!box||HAS.header) return; var key=level+":"+deeds; if(key===sceneKey) return; sceneKey=key;
   var rnd=prng(32117), d=8+40*Math.min(1,(level-1)/14), h='', i, n=Math.min(deeds,12);
   h+='<svg viewBox="0 44 800 156" preserveAspectRatio="xMaxYMax slice"><defs><radialGradient id="mg"><stop offset="0" stop-color="#f1e6c4" stop-opacity=".35"/><stop offset="1" stop-color="#f1e6c4" stop-opacity="0"/></radialGradient><clipPath id="mc"><circle cx="660" cy="90" r="24"/></clipPath></defs>';
   h+='<circle cx="660" cy="90" r="78" fill="url(#mg)"/><circle cx="660" cy="90" r="24" fill="#f1e6c4"/><circle cx="'+(660-d).toFixed(1)+'" cy="86" r="25" fill="#101a36" clip-path="url(#mc)"/>';
@@ -441,7 +451,7 @@ function drawScene(level,deeds){
 var Sky={g:null,f:null,w:0,h:0,stars:[],parts:[],shoot:null,mx:0,my:0,tx:0,ty:0,next:0,dirty:false};
 function initSky(){
   var pi=$("portrait"); if(pi){ pi.onload=function(){pi.hidden=false}; pi.src="portrait.jpg" }
-  AREA_KEYS.forEach(function(k){ var im=new Image(); im.onload=function(){ART[k]=true; render()}; im.src="art-"+k+".jpg" });
+  loadAssets();
   var box=$("sky"), c=$("skyc"), fx=$("fx"); if(!box||!c||!c.getContext) return;
   var rnd=prng(20261214), i;
   box.insertAdjacentHTML("beforeend",'<svg id="land" viewBox="0 0 1200 240" preserveAspectRatio="none"><path d="'+ridge(rnd,1200,240,150,115,74)+'" fill="#0f1a34"/><path d="'+ridge(rnd,1200,240,182,82,56)+'" fill="#0a1328"/><path d="'+ridge(rnd,1200,240,214,52,40)+'" fill="#070d1b"/></svg>');
@@ -452,7 +462,13 @@ function initSky(){
     Sky.g.setTransform(dpr,0,0,dpr,0,0); if(Sky.f) Sky.f.setTransform(dpr,0,0,dpr,0,0); if(REDUCED) drawSky(0) }
   window.addEventListener("resize",size); size();
   if(REDUCED) return;
-  window.addEventListener("pointermove",function(e){ if(Sky.w){Sky.tx=e.clientX/Sky.w-.5; Sky.ty=e.clientY/Sky.h-.5} },{passive:true});
+  var tilted=null;
+  window.addEventListener("pointermove",function(e){ if(Sky.w){Sky.tx=e.clientX/Sky.w-.5; Sky.ty=e.clientY/Sky.h-.5}
+    var t=e.pointerType==="mouse"&&e.target&&e.target.closest?e.target.closest("button.stat,.portrait"):null;
+    if(tilted&&tilted!==t){tilted.style.transform=""; tilted=null}
+    if(t){ var r=t.getBoundingClientRect(), px=(e.clientX-r.left)/r.width-.5, py=(e.clientY-r.top)/r.height-.5;
+      t.style.transform="perspective(700px) rotateY("+(px*12).toFixed(1)+"deg) rotateX("+(-py*12).toFixed(1)+"deg) translateY(-3px)"; tilted=t }
+  },{passive:true});
   Sky.next=performance.now()+5000;
   (function loop(t){ if(!document.hidden) drawSky(t); requestAnimationFrame(loop) })(performance.now());
 }
@@ -470,6 +486,10 @@ function drawSky(t){
   if(Sky.shoot){ s=Sky.shoot; var gr=g.createLinearGradient(s.x,s.y,s.x-s.vx*14,s.y-s.vy*14); gr.addColorStop(0,"rgba(255,255,255,"+s.life.toFixed(2)+")"); gr.addColorStop(1,"rgba(255,255,255,0)");
     g.strokeStyle=gr; g.lineWidth=1.4; g.beginPath(); g.moveTo(s.x,s.y); g.lineTo(s.x-s.vx*14,s.y-s.vy*14); g.stroke();
     s.x+=s.vx; s.y+=s.vy; s.life-=0.018; if(s.life<=0){Sky.shoot=null; Sky.next=t+7000+Math.random()*9000} }
+  var bs=$("bgsky"), bc=$("bgcoast"), si=$("sceneimg");
+  if(bs) bs.style.transform="translate3d("+(-Sky.mx*18).toFixed(1)+"px,"+(-Sky.my*12-Math.min(sy,1200)*0.015).toFixed(1)+"px,0)";
+  if(bc) bc.style.transform="translate3d("+(-Sky.mx*46).toFixed(1)+"px,"+(-Sky.my*16+Math.min(sy,1200)*0.05).toFixed(1)+"px,0)";
+  if(si) si.style.transform="scale(1.08) translate3d("+(-Sky.mx*22).toFixed(1)+"px,"+(-Sky.my*8).toFixed(1)+"px,0)";
   var land=$("land"); if(land){ for(i=0;i<land.children.length;i++) land.children[i].style.transform="translateX("+(-Sky.mx*(8+i*12)).toFixed(1)+"px)" }
   if(f&&(Sky.parts.length||Sky.dirty)){ f.clearRect(0,0,w,h); Sky.dirty=Sky.parts.length>0;
     for(i=Sky.parts.length-1;i>=0;i--){ s=Sky.parts[i]; s.x+=s.vx; s.y+=s.vy; s.vy+=0.05; s.life-=0.015; if(s.life<=0){Sky.parts.splice(i,1);continue}
