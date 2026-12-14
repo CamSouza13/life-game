@@ -1,4 +1,3 @@
-import { createClient } from './neon.js';
 
 (function(){
 "use strict";
@@ -61,14 +60,14 @@ function toast(msg){var t=$("toast"); t.textContent=msg; t.hidden=false; clearTi
 function notice(msg){var n=$("notice"); if(!msg){n.hidden=true;n.textContent="";return} n.textContent=msg; n.hidden=false}
 
 function write(key,fn){
-  if(!S.db){notice("Sign in to make changes.");return Promise.resolve(false)}
+  if(!S.db){notice("Enter the password to make changes.");return Promise.resolve(false)}
   if(S.pending[key]) return Promise.resolve(false);
   S.pending[key]=true;
   return Promise.resolve().then(fn).then(function(){delete S.pending[key];return true},function(e){
     delete S.pending[key];
     var code=e&&e.code;
     if(code==="quota_exceeded") notice("The sheet is full. Remove some finished items, then try again.");
-    else if(code==="invalid_argument"||code==="not_granted"||code==="revoked") notice("That change was not saved. You may have view-only access to this sheet.");
+    else if(code==="invalid_argument"||code==="not_granted"||code==="revoked") notice("That change was not saved. Enter the password again, then retry.");
     else notice("That change was not saved. Check your connection and try again.");
     render(); return false;
   });
@@ -343,19 +342,35 @@ function render(){
 }
 
 
-function paintSky(){
-  var s=[],i,x,y,o; for(i=0;i<140;i++){ x=(hash("sx"+i)*100).toFixed(2); y=(hash("sy"+i)*100).toFixed(2); o=(0.25+hash("so"+i)*0.6).toFixed(2);
-    s.push(x+"vw "+y+"vh 0 "+(hash("sz"+i)>0.85?"1px":"0")+" rgba(214,226,255,"+o+")"); }
-  var n=$("stars"); if(n) n.style.boxShadow=s.join(",");
+/* ---------- data: hosted Postgres, reached through password-checked database functions ---------- */
+var AUTH="https://ep-odd-base-awm24pbb.neonauth.c-12.us-east-1.aws.neon.tech/neondb/auth";
+var API="https://ep-odd-base-awm24pbb.apirest.c-12.us-east-1.aws.neon.tech/neondb/rest/v1";
+var KEY="ledger.session", carrier={t:null,exp:0};
+function err(code,msg){var e=new Error(msg||code); e.code=code; return e}
+/* the API needs a short-lived visitor token on every request; it grants nothing but the right to call the functions below */
+async function visitorToken(force){
+  if(!force&&carrier.t&&Date.now()<carrier.exp) return carrier.t;
+  var r=await fetch(AUTH+"/token/anonymous",{credentials:"omit"}); if(!r.ok) throw err("unavailable");
+  var d=await r.json(); if(!d||!d.token) throw err("unavailable");
+  carrier.t=d.token; carrier.exp=Date.now()+45*60000; return carrier.t;
 }
-/* ---------- data: hosted Postgres through the Data API ---------- */
-var client=createClient("https://ep-odd-base-awm24pbb.c-12.us-east-1.aws.neon.tech/neondb");
-function chk(r){
-  if(r&&r.error){ var e=new Error(r.error.message||"request failed"), c=String(r.error.code||"");
-    e.code=(c==="42501"||c==="PGRST301"||c==="PGRST302"||r.status===401||r.status===403)?"not_granted":"unavailable"; e.pg=c; throw e }
-  return r?r.data:null;
+async function rpc(name,args,retried){
+  var t=await visitorToken(retried===true), r;
+  try{ r=await fetch(API+"/rpc/"+name,{method:"POST",credentials:"omit",headers:{"Content-Type":"application/json","Authorization":"Bearer "+t},body:JSON.stringify(args||{})}) }
+  catch(e){ throw err("unavailable") }
+  if(r.status===401&&!retried) return rpc(name,args,true);
+  if(!r.ok) throw err("unavailable");
+  return r.json();
 }
-function questToRow(d){var r={},k; for(k in d){ if(k==="id") continue; if(k==="doneAt") r.done_at=d[k]; else if(k==="order") r.ord=d[k]; else r[k]=d[k] } return r}
+function getTok(){ try{ return localStorage.getItem(KEY)||"" }catch(e){ return S.tok||"" } }
+function setTok(t){ S.tok=t||""; try{ if(t) localStorage.setItem(KEY,t); else localStorage.removeItem(KEY) }catch(e){} }
+function clearState(){ S.db=null; S.quests=[];S.habits=[];S.income=[];S.settings={};S.ready={quests:false,habits:false,income:false};S.lastLevel=null }
+async function call(op,args){
+  var r=await rpc("ledger_write",{tok:getTok(),op:op,args:args||{}});
+  if(r&&r.ok) return r.row;
+  if(r&&r.error==="auth"){ setTok(""); clearState(); gate("Your session ended. Enter the password again."); throw err("not_granted") }
+  throw err("unavailable");
+}
 function questFromRow(r){return {id:r.id,kind:r.kind,title:r.title,area:r.area,xp:r.xp,done:r.done===true,doneAt:r.done_at,due:r.due,author:r.author,note:r.note,suggested:r.suggested===true,order:r.ord}}
 function find(list,id){for(var i=0;i<list.length;i++) if(list[i].id===id) return list[i]; return null}
 function drop(name,id){S[name]=S[name].filter(function(x){return x.id!==id})}
@@ -366,29 +381,26 @@ function makeDb(){
       return {
         update:async function(patch){
           if(col==="quests"){
-            chk(await client.from("quests").update(questToRow(patch)).eq("id",id));
+            var a={id:id}; if("done" in patch) a.done=patch.done===true; if("doneAt" in patch) a.done_at=patch.doneAt;
+            await call("quest_update",a);
             var q=find(S.quests,id); if(q) Object.assign(q,patch);
           }else if(col==="habits"){
-            var day=Object.keys(patch.days)[0], on=patch.days[day]===true, r;
-            if(on){ r=await client.from("habit_days").insert({habit_id:id,day:day}); if(r.error&&String(r.error.code)!=="23505") chk(r) }
-            else chk(await client.from("habit_days").delete().eq("habit_id",id).eq("day",day));
+            var day=Object.keys(patch.days)[0], on=patch.days[day]===true;
+            await call("habit_day",{id:id,day:day,on:on});
             var h=find(S.habits,id); if(h){ h.days=Object.assign({},h.days); h.days[day]=on }
           }
           render();
         },
-        delete:async function(){ chk(await client.from(col).delete().eq("id",id)); drop(col,id); render() },
-        set:async function(obj){
-          chk(await client.from("settings").update({value:num(obj.monthlyTarget)}).eq("key","monthlyTarget"));
-          S.settings=Object.assign({},S.settings,{monthlyTarget:num(obj.monthlyTarget)}); render();
-        }
+        delete:async function(){ await call(col==="quests"?"quest_delete":col==="habits"?"habit_delete":"income_delete",{id:id}); drop(col,id); render() },
+        set:async function(obj){ await call("set_target",{value:num(obj.monthlyTarget)}); S.settings=Object.assign({},S.settings,{monthlyTarget:num(obj.monthlyTarget)}); render() }
       };
     },
     collection:function(col){
       return { add:async function(doc){
-        var row, r;
-        if(col==="quests"){ row=questToRow(doc); r=chk(await client.from("quests").insert(row).select().single()); S.quests.push(questFromRow(r)) }
-        else if(col==="habits"){ r=chk(await client.from("habits").insert({title:doc.title,area:doc.area,xp:doc.xp,ord:doc.order}).select().single()); S.habits.push({id:r.id,title:r.title,area:r.area,xp:r.xp,order:r.ord,days:{}}) }
-        else if(col==="income"){ r=chk(await client.from("income").insert({amount:doc.amount,source:doc.source,day:doc.date}).select().single()); S.income.push({id:r.id,amount:Number(r.amount),source:r.source,date:r.day}) }
+        var r;
+        if(col==="quests"){ r=await call("quest_add",{kind:doc.kind,title:doc.title,area:doc.area,xp:doc.xp,done:doc.done===true,done_at:doc.doneAt||null,due:doc.due||null,author:doc.author||null,note:doc.note||null,suggested:doc.suggested===true,ord:doc.order}); S.quests.push(questFromRow(r)) }
+        else if(col==="habits"){ r=await call("habit_add",{title:doc.title,area:doc.area,xp:doc.xp,ord:doc.order}); S.habits.push({id:r.id,title:r.title,area:r.area,xp:r.xp,order:r.ord,days:{}}) }
+        else if(col==="income"){ r=await call("income_add",{amount:doc.amount,source:doc.source,day:doc.date}); S.income.push({id:r.id,amount:Number(r.amount),source:r.source,date:r.day}) }
         render();
       } };
     }
@@ -396,51 +408,63 @@ function makeDb(){
 }
 var lastLoad=0;
 async function loadAll(){
-  var rs=await Promise.all([client.from("quests").select("*"),client.from("habits").select("*"),client.from("habit_days").select("*"),client.from("income").select("*"),client.from("settings").select("*")]);
-  var quests=chk(rs[0])||[], habits=chk(rs[1])||[], days=chk(rs[2])||[], income=chk(rs[3])||[], settings=chk(rs[4])||[];
-  S.quests=quests.map(questFromRow);
-  var byHabit={}; days.forEach(function(d){ (byHabit[d.habit_id]=byHabit[d.habit_id]||{})[d.day]=true });
-  S.habits=habits.map(function(h){return {id:h.id,title:h.title,area:h.area,xp:h.xp,order:h.ord,days:byHabit[h.id]||{}}});
-  S.income=income.map(function(e){return {id:e.id,amount:Number(e.amount),source:e.source,date:e.day}});
-  S.settings={}; settings.forEach(function(s){S.settings[s.key]=s.value});
+  var d=await rpc("ledger_load",{tok:getTok()});
+  if(!d||!d.ok){ if(d&&d.error==="auth"){ setTok(""); clearState(); gate("Your session ended. Enter the password again."); return false } throw err("unavailable") }
+  S.quests=(d.quests||[]).map(questFromRow);
+  var byHabit={}; (d.habit_days||[]).forEach(function(x){ (byHabit[x.habit_id]=byHabit[x.habit_id]||{})[x.day]=true });
+  S.habits=(d.habits||[]).map(function(h){return {id:h.id,title:h.title,area:h.area,xp:h.xp,order:h.ord,days:byHabit[h.id]||{}}});
+  S.income=(d.income||[]).map(function(e){return {id:e.id,amount:Number(e.amount),source:e.source,date:e.day}});
+  S.settings={}; (d.settings||[]).forEach(function(s){S.settings[s.key]=s.value});
   S.ready={quests:true,habits:true,income:true}; lastLoad=Date.now();
   if(typeof S.settings.name==="string"&&S.settings.name){ $("who-name").textContent=S.settings.name; document.title=S.settings.name+" | Adventurer's Ledger" }
-  notice(""); render();
+  notice(""); render(); return true;
 }
 function gateMsg(m){$("gate-msg").textContent=m||""}
-function showGate(msg,signedIn){ $("gate").hidden=false; $("game").hidden=true; gateMsg(msg); $("gate-signout").hidden=!signedIn;
-  $("gate-email-form").hidden=!!signedIn; if(signedIn) $("gate-code-form").hidden=true }
+var MSG={bad_password:"That password did not match.",locked:"Too many wrong tries. Wait 10 minutes, then try again.",bad_code:"That setup code did not match.",too_short:"Use a password of 10 or more characters.",already_set:"A password is already set. Enter it below.",needs_setup:"No password is set yet."};
+/* show the gate; ask the server whether a password exists to pick the right form */
+async function gate(msg){
+  $("gate").hidden=false; $("game").hidden=true; gateMsg(msg||""); document.title="Adventurer's Ledger"; $("who-name").textContent="Adventurer";
+  $("gate-setup-form").hidden=true; $("gate-login-form").hidden=true; $("gate-intro").textContent="";
+  var st;
+  try{ st=await rpc("ledger_status",{}) }catch(e){ gateMsg("Could not reach the ledger. Check your connection and reload."); return }
+  if(st&&st.needs_setup){ $("gate-intro").textContent="First visit. Enter the setup code and choose the password for this ledger."; $("gate-setup-form").hidden=false }
+  else{ $("gate-intro").textContent="Enter the password."; $("gate-login-form").hidden=false; try{$("gate-pw").focus()}catch(e){} }
+}
 function showGame(){ $("gate").hidden=true; $("game").hidden=false }
-async function authCall(fn){ var r=await fn(); if(r&&r.error) throw r.error; return r&&r.data!==undefined?r.data:r }
-async function start(){
-  var has=false;
-  try{ var r=await client.auth.getSession(); has=!!(r&&r.data&&r.data.session) }catch(e){ has=false }
-  if(!has){ S.db=null; showGate(""); return }
-  try{
-    var w=chk(await client.rpc("whoami"));
-    if(!w||w.owner!==true){ S.db=null; showGate("You are signed in, but this ledger belongs to someone else.",true); return }
-  }catch(e){ S.db=null; showGate("Could not reach the ledger. Check your connection and reload.",true); return }
+async function enter(){
   S.db=makeDb(); showGame(); render();
   try{ await loadAll() }catch(e){ notice("Your saved ledger could not be loaded. Reload to try again.") }
 }
-var pendingEmail="";
-$("gate-email-form").addEventListener("submit",async function(ev){
-  ev.preventDefault(); var email=$("gate-email").value.trim(); if(!email) return;
-  $("gate-send").disabled=true; gateMsg("Sending a code.");
-  try{ await authCall(function(){return client.auth.emailOtp.sendVerificationOtp({email:email,type:"sign-in"})});
-    pendingEmail=email; $("gate-code-form").hidden=false; gateMsg("Code sent. Check your inbox, then enter it here."); $("gate-code").focus();
-  }catch(e){ gateMsg("Could not send a code. "+((e&&e.message)||"Try again in a minute.")) }
-  $("gate-send").disabled=false;
-});
-$("gate-code-form").addEventListener("submit",async function(ev){
-  ev.preventDefault(); var otp=$("gate-code").value.trim(); if(!otp||!pendingEmail) return;
-  $("gate-enter").disabled=true; gateMsg("Checking the code.");
-  try{ await authCall(function(){return client.auth.signIn.emailOtp({email:pendingEmail,otp:otp})}); $("gate-code").value=""; await start() }
-  catch(e){ gateMsg("That code did not work. "+((e&&e.message)||"")) }
+async function start(){ if(getTok()) await enter(); else await gate("") }
+$("gate-login-form").addEventListener("submit",async function(ev){
+  ev.preventDefault(); var pw=$("gate-pw").value; if(!pw) return;
+  $("gate-enter").disabled=true; gateMsg("Checking.");
+  try{ var r=await rpc("ledger_login",{pw:pw}); $("gate-pw").value="";
+    if(r&&r.ok&&r.token){ setTok(r.token); gateMsg(""); await enter() }
+    else if(r&&r.error==="needs_setup") await gate("");
+    else gateMsg(MSG[r&&r.error]||"That did not work. Try again.");
+  }catch(e){ gateMsg("Could not reach the ledger. Check your connection and try again.") }
   $("gate-enter").disabled=false;
 });
-async function signOut(){ try{ await client.auth.signOut() }catch(e){} S.db=null; S.quests=[];S.habits=[];S.income=[];S.settings={};S.ready={quests:false,habits:false,income:false};S.lastLevel=null; showGate("Signed out.") }
-$("signout").addEventListener("click",signOut); $("gate-signout").addEventListener("click",signOut);
+$("gate-setup-form").addEventListener("submit",async function(ev){
+  ev.preventDefault(); var code=$("gate-setup-code").value.trim(), pw=$("gate-new-pw").value, pw2=$("gate-new-pw2").value;
+  if(pw!==pw2){ gateMsg("The two passwords do not match."); return }
+  if(pw.length<10){ gateMsg(MSG.too_short); return }
+  $("gate-set").disabled=true; gateMsg("Saving.");
+  try{ var r=await rpc("ledger_setup",{code:code,pw:pw});
+    if(r&&r.ok&&r.token){ $("gate-new-pw").value="";$("gate-new-pw2").value="";$("gate-setup-code").value=""; setTok(r.token); gateMsg(""); await enter() }
+    else if(r&&r.error==="already_set") await gate(MSG.already_set);
+    else gateMsg(MSG[r&&r.error]||"That did not work. Try again.");
+  }catch(e){ gateMsg("Could not reach the ledger. Check your connection and try again.") }
+  $("gate-set").disabled=false;
+});
+async function lock(){ var t=getTok(); if(t){ try{ await rpc("ledger_write",{tok:t,op:"logout",args:{}}) }catch(e){} } setTok(""); clearState(); await gate("Locked.") }
+$("signout").addEventListener("click",lock);
 document.addEventListener("visibilitychange",function(){ if(!document.hidden&&S.db&&Date.now()-lastLoad>60000) loadAll().catch(function(){}) });
+function paintSky(){
+  var seed=20261214; function rnd(){ seed|=0; seed=seed+0x6D2B79F5|0; var t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296 }
+  var s=[],i; for(i=0;i<150;i++){ s.push((rnd()*100).toFixed(2)+"vw "+(rnd()*100).toFixed(2)+"vh 0 "+(rnd()>0.85?"1px":"0")+" rgba(214,226,255,"+(0.25+rnd()*0.6).toFixed(2)+")") }
+  var n=$("stars"); if(n) n.style.boxShadow=s.join(",");
+}
 paintSky(); render(); start();
 })();

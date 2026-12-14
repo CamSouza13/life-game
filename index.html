@@ -19,20 +19,23 @@
 <div class="wrap">
   <section class="gate" id="gate" hidden aria-label="Sign in">
     <h1>Adventurer's Ledger</h1>
-    <p id="gate-intro">Enter your email and a sign-in code will be sent to it.</p>
-    <form id="gate-email-form">
-      <input type="email" id="gate-email" autocomplete="email" placeholder="Email" required aria-label="Email">
-      <button type="submit" id="gate-send">Send code</button>
+    <p id="gate-intro"></p>
+    <form id="gate-setup-form" hidden>
+      <input type="text" id="gate-setup-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Setup code" required aria-label="Setup code">
+      <input type="text" autocomplete="username" value="ledger" hidden aria-hidden="true" tabindex="-1">
+      <input type="password" id="gate-new-pw" autocomplete="new-password" minlength="10" maxlength="200" placeholder="New password (10 or more characters)" required aria-label="New password">
+      <input type="password" id="gate-new-pw2" autocomplete="new-password" minlength="10" maxlength="200" placeholder="Repeat the password" required aria-label="Repeat the password">
+      <button type="submit" id="gate-set">Set password</button>
     </form>
-    <form id="gate-code-form" hidden>
-      <input type="text" id="gate-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" required aria-label="Sign-in code">
+    <form id="gate-login-form" hidden>
+      <input type="text" autocomplete="username" value="ledger" hidden aria-hidden="true" tabindex="-1">
+      <input type="password" id="gate-pw" autocomplete="current-password" maxlength="200" placeholder="Password" required aria-label="Password">
       <button type="submit" id="gate-enter">Enter</button>
     </form>
     <div id="gate-msg" role="status"></div>
-    <button type="button" class="ghost" id="gate-signout" hidden>Sign out</button>
   </section>
   <div id="game" hidden style="display:flex;flex-direction:column;gap:16px">
-  <div class="topbar"><button type="button" class="ghost" id="signout">Sign out</button></div>
+  <div class="topbar"><button type="button" class="ghost" id="signout">Lock</button></div>
   <section class="head" aria-label="Character">
     <div class="who">
       <span class="label">Adventurer's Ledger</span>
