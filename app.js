@@ -156,7 +156,7 @@ function renderTree(c){
   AREA_KEYS.forEach(function(k){
     var con=constellation(k), sl=skillLevel(c.by[k]);
     var bar=el("div",{class:"bar"},el("i")); bar.firstChild.style.width=Math.round(100*(c.by[k]-sl.floor)/(sl.next-sl.floor))+"%";
-    var card=el("div",{class:"tree"},emblem(k),
+    var card=el("div",{class:"tree"},art(k,"treeart"),emblem(k),
       el("div",{class:"treehead"},el("div",null,el("h3",{text:AREAS[k].label}),el("small",{text:AREAS[k].desc})),el("span",{class:"sl",title:"Skill level",text:String(sl.l)})),bar);
     if(con.count) card.appendChild(con.svg); else card.appendChild(el("div",{class:"empty",text:"No stars here yet. Add a quest in this realm."}));
     var nx=el("div",{class:"next"},el("span",{class:"label",text:con.done+" of "+con.count+" lit"}));
@@ -364,6 +364,8 @@ function render(){
 }
 
 /* ---------- realms, chronicle, sigils ---------- */
+var ART={};
+function art(k,cls){ return ART[k]?el("img",{class:cls,src:"art-"+k+".jpg",alt:""}):null }
 function emblem(k){var d=el("span",{class:"emb","aria-hidden":"true"}); d.innerHTML='<svg viewBox="0 0 48 48">'+EMB[k]+'</svg>'; return d}
 function realmTitle(k,l){var t=AREAS[k].titles[0],i; for(i=0;i<TITLE_AT.length;i++) if(l>=TITLE_AT[i]) t=AREAS[k].titles[i]; return t}
 function openRealm(k){S.tab="tree"; S.realm=k; S.sel=null; S.sure=null; try{localStorage.setItem("sheet-tab","tree")}catch(e){} render(); var p=$("panel"); if(p&&p.scrollIntoView) p.scrollIntoView({behavior:REDUCED?"auto":"smooth",block:"nearest"})}
@@ -371,7 +373,7 @@ function renderRealm(P,c,k){
   var con=constellation(k,true), sl=skillLevel(c.by[k]), A=AREAS[k], nextT=null, i;
   for(i=0;i<TITLE_AT.length;i++) if(TITLE_AT[i]>sl.l){nextT=A.titles[i]+" at skill "+TITLE_AT[i];break}
   var bar=el("div",{class:"bar"},el("i")); bar.firstChild.style.width=Math.round(100*(c.by[k]-sl.floor)/(sl.next-sl.floor))+"%";
-  var box=el("div",{class:"realm"},
+  var box=el("div",{class:"realm"},art(k,"realmart"),
     el("div",{class:"realmhead"},emblem(k),
       el("div",{class:"tt"},el("h3",{text:A.label}),el("span",{class:"label",text:A.desc})),
       el("button",{type:"button",id:"realm-back",class:"ghost",text:"All realms",on:{click:function(){S.realm=null;S.sel=null;render()}}})),
@@ -438,7 +440,8 @@ function drawScene(level,deeds){
 }
 var Sky={g:null,f:null,w:0,h:0,stars:[],parts:[],shoot:null,mx:0,my:0,tx:0,ty:0,next:0,dirty:false};
 function initSky(){
-  var pi=$("portrait"); if(pi){ pi.onload=function(){pi.hidden=false}; pi.src="portrait.png" }
+  var pi=$("portrait"); if(pi){ pi.onload=function(){pi.hidden=false}; pi.src="portrait.jpg" }
+  AREA_KEYS.forEach(function(k){ var im=new Image(); im.onload=function(){ART[k]=true; render()}; im.src="art-"+k+".jpg" });
   var box=$("sky"), c=$("skyc"), fx=$("fx"); if(!box||!c||!c.getContext) return;
   var rnd=prng(20261214), i;
   box.insertAdjacentHTML("beforeend",'<svg id="land" viewBox="0 0 1200 240" preserveAspectRatio="none"><path d="'+ridge(rnd,1200,240,150,115,74)+'" fill="#0f1a34"/><path d="'+ridge(rnd,1200,240,182,82,56)+'" fill="#0a1328"/><path d="'+ridge(rnd,1200,240,214,52,40)+'" fill="#070d1b"/></svg>');

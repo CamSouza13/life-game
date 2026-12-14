@@ -185,6 +185,10 @@ button.stat:hover{transform:translateY(-3px)}
 .flavor{margin:0;color:var(--muted);font-style:italic;max-width:65ch}
 .realm .bar{height:5px}
 .realm svg.sky{max-width:720px;margin:0 auto}
+.treeart,.realmart{display:block;max-width:none;object-fit:cover;-webkit-mask-image:linear-gradient(#000 50%,transparent);mask-image:linear-gradient(#000 50%,transparent)}
+.treeart{width:calc(100% + 28px);margin:-14px -14px -6px;height:110px;opacity:.9}
+.realmart{width:calc(100% + 32px);margin:-16px -16px -8px;height:clamp(140px,30vw,280px)}
+.portrait{box-shadow:0 0 24px rgba(227,195,118,.25)}
 .sub{padding:10px 16px 2px;border-top:1px solid var(--line)}
 .sigils{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:14px 16px}
 .sigil{border:1px solid var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:2px;color:var(--muted);min-width:0}
